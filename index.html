@@ -159,6 +159,7 @@ footer p+p{margin-top:8px}
           <button class="chip on" data-d="fib">Fibonacci</button>
           <button class="chip on" data-d="sr">S/R zones</button>
           <button class="chip on" data-d="tl">Trendlines</button>
+          <button class="chip on" data-d="fvg">FVG</button>
           <button class="chip" id="resetBtn" title="Reset zoom and price scale">⟲ Reset</button>
         </div>
         <div class="tabs">
@@ -178,6 +179,8 @@ footer p+p{margin-top:8px}
           <span><i style="background:rgba(245,196,81,.6)"></i>Fibonacci</span>
           <span><i style="background:#ff9f43"></i>Resistance</span>
           <span><i style="background:#2ec4d6"></i>Support</span>
+          <span><i style="background:rgba(22,199,132,.45);height:8px"></i>Bull FVG</span>
+          <span><i style="background:rgba(234,57,67,.45);height:8px"></i>Bear FVG</span>
         </div>
         <div id="tvChart" class="tradingview-widget-container" style="display:none"></div>
       </div>
@@ -256,6 +259,7 @@ footer p+p{margin-top:8px}
       <li><b>Support/resistance zones:</b> swing highs and lows (5 candles each side) grouped into zones; more touches = stronger (×2, ×3…).</li>
       <li><b>Auto Fibonacci:</b> drawn on the biggest swing of the last 150 candles — retracements 0.236–0.786 and extensions 1.272 / 1.618.</li>
       <li><b>Auto trendlines:</b> line through two rising swing lows (uptrend) or two falling swing highs (downtrend) that price has respected since.</li>
+      <li><b>Fair Value Gaps (FVG):</b> a 3-candle imbalance where candle 1 and candle 3 don't overlap. Green = bullish gap (often acts as support), red = bearish gap (often acts as resistance). Gaps smaller than 0.15× ATR are ignored; a gap shrinks as price trades into it and disappears once fully filled. The 10 most recent unfilled gaps are shown.</li>
       <li><b>Stop loss:</b> beyond the recent 10-candle swing — or behind the nearest support/resistance zone — at least 1.5× ATR and at most 3× ATR from entry.</li>
       <li><b>Take profit:</b> the next resistance/support zones and Fibonacci levels at least 1R away; if there is no structure, 1.5R / 2.5R / 3.5R (R = entry-to-stop distance). A warning appears if a strong zone sits less than 0.6R from entry.</li>
       <li><b>Backtest:</b> replays the exact same rules on up to 1000 past candles with no look-ahead. If stop and target are hit in the same candle it counts as a loss (conservative).</li>
@@ -548,6 +552,31 @@ function backtest(k, opts={}){
            maxDD:dd, maxStreak, ret1pct:(eq-1)*100, trades, curve, open:pos, from:k[start].t, to:k[k.length-1].t };
 }
 
+/* ---------- Fair Value Gaps (3-candle imbalance) ----------
+   Bullish FVG: low of candle 3 is above high of candle 1  → gap = [high1, low3]
+   Bearish FVG: high of candle 3 is below low of candle 1  → gap = [high3, low1]
+   A gap shrinks as price trades into it and is removed once fully filled. */
+function findFVGs(k, I, lookback=300, minAtr=0.15){
+  const out = [], start = Math.max(2, k.length-lookback);
+  for (let i=start; i<k.length; i++){
+    const a = I.atr[i] || I.atr[k.length-1]; if (!a) continue;
+    if (k[i].l > k[i-2].h && k[i].l - k[i-2].h >= minAtr*a)
+      out.push({ bull:true,  t:k[i-2].t, i, top:k[i].l,   bot:k[i-2].h, size0:k[i].l-k[i-2].h });
+    if (k[i].h < k[i-2].l && k[i-2].l - k[i].h >= minAtr*a)
+      out.push({ bull:false, t:k[i-2].t, i, top:k[i-2].l, bot:k[i].h,   size0:k[i-2].l-k[i].h });
+  }
+  const open = [];
+  for (const g of out){
+    let alive = true;
+    for (let j=g.i+1; j<k.length; j++){
+      if (g.bull){ if (k[j].l <= g.bot){ alive=false; break; } if (k[j].l < g.top) g.top = k[j].l; }
+      else       { if (k[j].h >= g.top){ alive=false; break; } if (k[j].h > g.bot) g.bot = k[j].h; }
+    }
+    if (alive) open.push(g);
+  }
+  return open.slice(-10);   // 10 most recent unfilled gaps
+}
+
 function buildSignal(k){
   // k = closed candles only
   const I = computeIndicators(k), P = pivots(I.h, I.l);
@@ -555,6 +584,7 @@ function buildSignal(k){
   const s = scoreAt(I,i);
   const entry = k[i].c, a = I.atr[i];
   const zones = srZones(P, i, entry, a), fib = autoFib(k, i), tl = trendlines(k, P, i, a);
+  const fvg = findFVGs(k, I);
   const lv = s.dir!=='WAIT' ? tradeLevels(k, I, P, i, s.dir) : null;
   const look20 = k.slice(-20);
   const resistance = zones.above[0] ? zones.above[0].mid : Math.max(...look20.map(x=>x.h));
@@ -566,7 +596,7 @@ function buildSignal(k){
     prev = d;
   }
   return { ...s, entry, atr:a, lv, sl:lv?lv.sl:null, tp:lv?lv.tp.map(t=>t.p):[], risk:lv?lv.risk:null,
-           support, resistance, zones, fib, tl, markers, I, closed:k };
+           support, resistance, zones, fib, tl, fvg, markers, I, closed:k };
 }
 /*ENGINE-END*/
 
@@ -690,6 +720,37 @@ function renderTA(){
   });
 }
 
+/* ---- Shaded boxes on the chart (used for FVGs) — Lightweight Charts plugin ---- */
+class BoxPrimitive {
+  constructor(){
+    this.boxes = []; this._req = null;
+    this._view = { zOrder:()=> 'bottom', renderer:()=>({ draw:(target)=> this._draw(target) }) };
+  }
+  attached(p){ this._chart = p.chart; this._series = p.series; this._req = p.requestUpdate; }
+  detached(){ this._req = null; }
+  updateAllViews(){}
+  paneViews(){ return [this._view]; }
+  set(b){ this.boxes = b; if (this._req) this._req(); }
+  _draw(target){
+    if (!this._chart || !this.boxes.length) return;
+    target.useBitmapCoordinateSpace(sc=>{
+      const ctx = sc.context, hr = sc.horizontalPixelRatio, vr = sc.verticalPixelRatio, W = sc.bitmapSize.width;
+      const ts = this._chart.timeScale();
+      for (const b of this.boxes){
+        const y1 = this._series.priceToCoordinate(b.top), y2 = this._series.priceToCoordinate(b.bot);
+        if (y1==null || y2==null) continue;
+        let x1 = ts.timeToCoordinate(b.t); if (x1==null) x1 = 0;
+        const X = Math.round(x1*hr), Y = Math.round(Math.min(y1,y2)*vr), H = Math.max(1, Math.round(Math.abs(y2-y1)*vr));
+        if (X >= W) continue;
+        ctx.fillStyle = b.fill;  ctx.fillRect(X, Y, W-X, H);
+        ctx.strokeStyle = b.line; ctx.lineWidth = Math.max(1, hr); ctx.strokeRect(X+0.5, Y+0.5, W-X-1, H-1);
+        if (H > 13*vr){ ctx.fillStyle = b.text; ctx.font = `600 ${10*vr}px Inter, sans-serif`; ctx.fillText(b.label, Math.max(X,0)+5*hr, Y+11*vr); }
+      }
+    });
+  }
+}
+const fvgBoxes = new BoxPrimitive();
+
 /* ---- Lightweight signal chart ---- */
 let lw=null, candleS, e50S, e200S, priceLines=[];
 const tzShift = -new Date().getTimezoneOffset()*60;
@@ -704,11 +765,12 @@ function initLW(){
     crosshair:{ mode:0 },
   });
   candleS = lw.addCandlestickSeries({ upColor:'#16c784', downColor:'#ea3943', borderVisible:false, wickUpColor:'#16c784', wickDownColor:'#ea3943' });
+  if (candleS.attachPrimitive) candleS.attachPrimitive(fvgBoxes);
   e50S  = lw.addLineSeries({ color:'#f5c451', lineWidth:1, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false });
   e200S = lw.addLineSeries({ color:'#b07cff', lineWidth:1, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false });
 }
 let lwKey='', drawSeries=[];
-const draw = { fib:true, sr:true, tl:true };
+const draw = { fib:true, sr:true, tl:true, fvg:true };
 try{ Object.assign(draw, JSON.parse(localStorage.getItem('sd_draw')||'{}')); }catch(e){}
 $('#resetBtn').addEventListener('click', ()=>resetView());
 document.querySelectorAll('#drawChips .chip[data-d]').forEach(c=>{
@@ -761,6 +823,13 @@ function renderLW(sig){
     if (sig.tl.down) seg([{time:T(c[sig.tl.down.a].t),value:sig.tl.down.pa},{time:lastT,value:sig.tl.down.at(lastI)}],'#ea3943','Downtrend',0,2);
   }
   }catch(e){ console.warn('Drawing skipped:', e); }
+  // Fair Value Gaps (shaded from the gap's first candle to the right edge)
+  fvgBoxes.set(draw.fvg && sig.fvg ? sig.fvg.map(g=>({
+    t:T(g.t), top:g.top, bot:g.bot, label:(g.bull?'Bull':'Bear')+' FVG',
+    fill: g.bull ? 'rgba(22,199,132,.13)' : 'rgba(234,57,67,.13)',
+    line: g.bull ? 'rgba(22,199,132,.45)' : 'rgba(234,57,67,.45)',
+    text: g.bull ? 'rgba(22,199,132,.9)'  : 'rgba(234,57,67,.9)'
+  })) : []);
   // Trade levels
   if (sig.dir!=='WAIT'){
     add(sig.entry,'#4c8dff','ENTRY',0,2); add(sig.sl,'#ea3943','SL',2,2);
@@ -832,11 +901,20 @@ function renderSignal(sig){
      <li><span class="t">ADX 14 (trend strength)</span><span class="mono">${sig.adx==null?'—':sig.adx.toFixed(1)}</span></li>
      <li><span class="t">Trendline</span><span class="pill ${tlV>0?'p-bull':tlV<0?'p-bear':'p-neu'}">${tlTxt}</span></li>
      <li><span class="t">Fib swing ${f.up?'up':'down'} · retraced</span><span class="mono">${(fibPos*100).toFixed(0)}%</span></li>
+     <li><span class="t">Bull FVG below (support)</span><span class="mono">${fvgTxt(sig, true)}</span></li>
+     <li><span class="t">Bear FVG above (resistance)</span><span class="mono">${fvgTxt(sig, false)}</span></li>
      <li><span class="t">Nearest resistance</span><span class="mono">${fmt(sig.resistance)}</span></li>
      <li><span class="t">Nearest support</span><span class="mono">${fmt(sig.support)}</span></li>`;
   $('#chartTitle').textContent = `${a.name} (${a.pair}) · ${tf.id}`;
   calc(sig);
   alertCheck(sig);
+}
+
+function fvgTxt(sig, bull){
+  const p = sig.live ?? sig.entry;
+  const g = (sig.fvg||[]).filter(x=> bull ? x.bull && x.top < p : !x.bull && x.bot > p)
+                         .sort((a,b)=> bull ? b.top-a.top : a.bot-b.bot)[0];
+  return g ? fmt(g.bot)+' – '+fmt(g.top) : '—';
 }
 
 /* ---- Position size ---- */
