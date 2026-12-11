@@ -160,7 +160,7 @@ footer p+p{margin-top:8px}
           <button class="chip on" data-d="sr">S/R zones</button>
           <button class="chip on" data-d="tl">Trendlines</button>
           <button class="chip on" data-d="fvg">FVG</button>
-          <button class="chip" id="resetBtn" title="Reset zoom and price scale">⟲ Reset</button>
+          <button class="chip" id="resetBtn" title="Reset zoom and price scale (or double-click the chart)">⟲ Reset</button>
         </div>
         <div class="tabs">
           <button class="tab active" data-view="lw">Signal Chart</button>
@@ -763,7 +763,9 @@ function initLW(){
     rightPriceScale:{ borderColor:'#1d2635' },
     timeScale:{ borderColor:'#1d2635', timeVisible:true, secondsVisible:false },
     crosshair:{ mode:0 },
+    handleScroll:{ vertTouchDrag:false },          // swiping up/down scrolls the page, not the price scale
   });
+  $('#lwChart').addEventListener('dblclick', ()=>resetView());   // double-click = reset view
   candleS = lw.addCandlestickSeries({ upColor:'#16c784', downColor:'#ea3943', borderVisible:false, wickUpColor:'#16c784', wickDownColor:'#ea3943' });
   if (candleS.attachPrimitive) candleS.attachPrimitive(fvgBoxes);
   e50S  = lw.addLineSeries({ color:'#f5c451', lineWidth:1, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false });
@@ -837,6 +839,12 @@ function renderLW(sig){
   }
   const key = state.asset.id+state.tf.id;
   if (key!==lwKey){ resetView(k.length); lwKey=key; }
+  requestAnimationFrame(()=>keepInView(k[k.length-1].c));
+}
+function keepInView(price){
+  if (!lw || !candleS || price==null) return;
+  const y = candleS.priceToCoordinate(price), h = $('#lwChart').clientHeight;
+  if (y==null || y < 0 || y > h) lw.priceScale('right').applyOptions({ autoScale:true });
 }
 function resetView(n){
   if (!lw) return;
@@ -1083,7 +1091,7 @@ function paint(bar, mode){
   requestAnimationFrame(()=>{
     const b = pending; pending = null;
     lastSig.live = b.c;
-    if (candleS) try{ candleS.update({ time:b.t+tzShift, open:b.o, high:b.h, low:b.l, close:b.c }); }catch(e){}
+    if (candleS) try{ candleS.update({ time:b.t+tzShift, open:b.o, high:b.h, low:b.l, close:b.c }); keepInView(b.c); }catch(e){}
     const el = $('#livePrice');
     if (el){
       el.textContent = fmt(b.c);
