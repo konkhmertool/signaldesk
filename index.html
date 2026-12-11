@@ -27,7 +27,6 @@ header{border-bottom:1px solid var(--line);background:rgba(7,10,16,.85);backdrop
 .live{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--buy);box-shadow:0 0 0 0 rgba(22,199,132,.6);animation:pulse 2s infinite}
 @keyframes pulse{70%{box-shadow:0 0 0 8px rgba(22,199,132,0)}100%{box-shadow:0 0 0 0 rgba(22,199,132,0)}}
-.ticker{border-bottom:1px solid var(--line);height:46px;overflow:hidden}
 
 .controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin:18px 0 14px}
 .seg{display:flex;gap:6px;flex-wrap:wrap}
@@ -143,7 +142,6 @@ footer p+p{margin-top:8px}
     <div class="live"><div class="dot" id="liveDot"></div><span id="updated">Connecting…</span></div>
   </div>
 </header>
-<div class="ticker tradingview-widget-container" id="tvTicker"></div>
 
 <main class="wrap">
   <div class="controls">
@@ -691,12 +689,6 @@ function renderTA(){
     showIntervalTabs:true, displayMode:'single', locale:'en', colorTheme:'dark'
   });
 }
-function renderTicker(){
-  tvEmbed($('#tvTicker'), 'embed-widget-ticker-tape.js', {
-    symbols: ASSETS.map(a=>({ proName:a.tv, title:a.pair })).concat([{proName:'TVC:DXY',title:'DXY'}]),
-    showSymbolLogo:true, isTransparent:true, displayMode:'adaptive', colorTheme:'dark', locale:'en'
-  });
-}
 
 /* ---- Lightweight signal chart ---- */
 let lw=null, candleS, e50S, e200S, priceLines=[];
@@ -935,7 +927,10 @@ function alertCheck(sig){
   if ('Notification' in window && Notification.permission==='granted') new Notification('SignalDesk', { body:msg });
 }
 
-/* ---- Live price stream (Binance WebSocket) ---- */
+/* ---- Live price stream (Binance WebSocket) ----
+   Two streams on one connection:
+   • @aggTrade — every trade, real-time  → moves the price and the last candle instantly
+   • @kline    — official candle data (spot pushes every ~2 s) → keeps OHLC exact and detects candle close */
 let ws=null, wsKey='', wsRetry=0, closeTimer=null, lastWsAt=0, liveMode='';
 function connectLive(sig){
   if (!('WebSocket' in window) || !sig || !sig.src) return;
@@ -943,9 +938,18 @@ function connectLive(sig){
   if (key===wsKey && ws && ws.readyState<=1) return;
   if (ws){ ws.onclose = null; try{ ws.close(); }catch(e){} }
   wsKey = key;
-  ws = new WebSocket((src.m==='f' ? WS_FUT : WS_SPOT) + src.s.toLowerCase() + '@kline_' + tf.bn);
+  const sym = src.s.toLowerCase();
+  const base = src.m==='f' ? 'wss://fstream.binance.com/market/stream?streams=' : 'wss://data-stream.binance.vision/stream?streams=';
+  ws = new WebSocket(`${base}${sym}@kline_${tf.bn}/${sym}@aggTrade`);
   ws.onopen = ()=>{ wsRetry = 0; $('#liveDot').style.background='var(--buy)'; };
-  ws.onmessage = e=>{ try{ lastWsAt = Date.now(); onTick(JSON.parse(e.data).k, a, tf, 'stream'); }catch(err){} };
+  ws.onmessage = e=>{
+    try{
+      const m = JSON.parse(e.data), d = m.data || m;
+      lastWsAt = Date.now();
+      if (d.e==='aggTrade') onTrade(+d.p, d.T, a, tf);
+      else if (d.e==='kline') onTick(d.k, a, tf, 'stream');
+    }catch(err){}
+  };
   ws.onclose = ()=>{
     if (wsKey!==key) return;
     $('#liveDot').style.background='#f1b24a';
@@ -953,6 +957,24 @@ function connectLive(sig){
   };
 }
 function scheduleRecalc(){ clearTimeout(closeTimer); closeTimer = setTimeout(()=>{ busy=false; refresh(); }, 1500); }
+
+// One trade → update the forming candle (or open a new one when the time is up)
+function onTrade(price, tMs, a, tf){
+  if (!isFinite(price) || a!==state.asset || tf!==state.tf || !lastSig) return;
+  const C = lastSig.candles, last = C[C.length-1], p = TF_SEC[tf.id], ts = Math.floor(tMs/1000);
+  let bar;
+  if (ts < last.t) return;
+  if (ts < last.t + p){ bar = last; bar.c = price; if (price>bar.h) bar.h=price; if (price<bar.l) bar.l=price; }
+  else {
+    const t = Math.floor(ts/p)*p;
+    bar = { t, o:price, h:price, l:price, c:price, v:0, closeTime:(t+p)*1000-1 };
+    C.push(bar); scheduleRecalc();                       // previous candle closed → new signal
+  }
+  lastTradeAt = Date.now();
+  paint(bar, 'stream');
+}
+
+// Official candle update (exact OHLC). Also used by the polling backup.
 function onTick(k, a, tf, mode){
   if (!k || a!==state.asset || tf!==state.tf || !lastSig) return;
   const C = lastSig.candles, last = C[C.length-1];
@@ -960,30 +982,45 @@ function onTick(k, a, tf, mode){
   let bar;
   if (tf.agg){                                   // 45m built from the 15m stream
     const size = tf.agg*900, b = Math.floor(sub.t/size)*size;
-    if (last.t===b){ last.h=Math.max(last.h,sub.h); last.l=Math.min(last.l,sub.l); last.c=sub.c; bar=last; }
+    if (last.t===b){ last.h=Math.max(last.h,sub.h); last.l=Math.min(last.l,sub.l); bar=last; }
     else if (b>last.t){ bar={ t:b, o:sub.o, h:sub.h, l:sub.l, c:sub.c, v:sub.v, closeTime:(b+size)*1000-1 }; C.push(bar); scheduleRecalc(); }
     else return;
   } else {
-    if (last.t===sub.t){ Object.assign(last, sub); bar=last; }
+    if (last.t===sub.t){ last.o=sub.o; last.h=Math.max(last.h,sub.h); last.l=Math.min(last.l,sub.l); last.v=sub.v; last.closeTime=sub.closeTime; bar=last; }
     else if (sub.t>last.t){ C.push(sub); bar=sub; scheduleRecalc(); }
     else return;
   }
-  lastSig.live = bar.c;
-  if (candleS) try{ candleS.update({ time:bar.t+tzShift, open:bar.o, high:bar.h, low:bar.l, close:bar.c }); }catch(e){}
-  const el = $('#livePrice');
-  if (el){
-    const prev = parseFloat(el.dataset.v || bar.c);
-    el.textContent = fmt(bar.c); el.dataset.v = bar.c;
-    el.style.color = bar.c>prev ? 'var(--buy)' : bar.c<prev ? 'var(--sell)' : '';
-    const chg = pct(bar.c, bar.o);
-    $('#liveChg').style.color = chg>=0 ? 'var(--buy)' : 'var(--sell)';
-    $('#liveChg').innerHTML = `${chg>=0?'▲':'▼'} ${Math.abs(chg).toFixed(2)}% <span style="color:var(--muted)">this candle</span>`;
-  }
-  liveMode = mode;
-  $('#liveDot').style.background = 'var(--buy)';
-  $('#updated').textContent = (mode==='stream' ? 'Live' : 'Live (2s)') + ' · ' + new Date().toLocaleTimeString();
-  // a candle just closed → recalculate the signal with it
+  // close price: trades are fresher than the 2-second candle push, so only use k.c when no trades are flowing
+  if (mode!=='stream' || Date.now()-lastTradeAt > 3000) bar.c = sub.c;
   if (k.x && (!tf.agg || sub.closeTime >= bar.closeTime)) scheduleRecalc();
+  paint(bar, mode);
+}
+
+// Draw at most once per screen frame (trades can arrive many times per second)
+let lastTradeAt = 0, pending = null, prevShown = null;
+function paint(bar, mode){
+  liveMode = mode;
+  if (pending){ pending = bar; return; }
+  pending = bar;
+  requestAnimationFrame(()=>{
+    const b = pending; pending = null;
+    lastSig.live = b.c;
+    if (candleS) try{ candleS.update({ time:b.t+tzShift, open:b.o, high:b.h, low:b.l, close:b.c }); }catch(e){}
+    const el = $('#livePrice');
+    if (el){
+      el.textContent = fmt(b.c);
+      if (prevShown!=null && b.c!==prevShown){
+        el.style.color = b.c>prevShown ? 'var(--buy)' : 'var(--sell)';
+        clearTimeout(el._t); el._t = setTimeout(()=>{ el.style.color=''; }, 400);
+      }
+      prevShown = b.c;
+      const chg = pct(b.c, b.o);
+      $('#liveChg').style.color = chg>=0 ? 'var(--buy)' : 'var(--sell)';
+      $('#liveChg').innerHTML = `${chg>=0?'▲':'▼'} ${Math.abs(chg).toFixed(2)}% <span style="color:var(--muted)">this candle</span>`;
+    }
+    $('#liveDot').style.background = 'var(--buy)';
+    $('#updated').textContent = (liveMode==='stream' ? 'Live' : 'Live (2s)') + ' · ' + new Date().toLocaleTimeString();
+  });
 }
 
 /* Backup: if the stream is silent for 6 s (blocked network, Wi-Fi switch…), poll the latest candle every 2 s */
@@ -1034,13 +1071,13 @@ async function refresh(){
   }finally{ busy=false; }
 }
 function onChange(){
-  save(); renderButtons();
+  save(); renderButtons(); prevShown = null; lastTradeAt = 0;
   $('#sigBox').innerHTML = '<div class="err"><span class="spin"></span> Loading…</div>';
   busy=false; refresh(); renderMTF(); renderTA();
   if (state.view==='tv') renderTVChart(); else tvChartKey='';
 }
 
-renderTicker(); initLW(); initBT(); onChange();
+initLW(); initBT(); onChange();
 setInterval(refresh, REFRESH_MS);
 setInterval(renderMTF, 5*60000);
 </script>
