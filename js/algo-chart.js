@@ -111,7 +111,7 @@ function roundRect(ctx, x, y, w, h, r){
 }
 
 /* ---------- chart ---------- */
-let aChart=null, aCandles=null, aEma=null, aLines=[], aKey='', aRunKey='', lastAlgo=null, lastAlgoOpen='';
+let aZoom=null, aChart=null, aCandles=null, aEma=null, aLines=[], aKey='', aRunKey='', lastAlgo=null, lastAlgoOpen='';
 const tradePrim = new TradePrimitive();
 const channelAlgo = new ChannelPrimitive();
 
@@ -130,6 +130,7 @@ function initAlgoChart(){
   aEma = aChart.addLineSeries({ color:'rgba(176,124,255,.6)', lineWidth:1, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false });
   if (aCandles.attachPrimitive){ aCandles.attachPrimitive(channelAlgo); aCandles.attachPrimitive(tradePrim); }
   $('#algoChart').addEventListener('dblclick', ()=>algoResetView());
+  aZoom = attachPriceZoom(aChart, aCandles, $('#algoChart'));
   // candle countdown tag, shown on the price scale right under the live price (like TradingView)
   const tag = document.createElement('div'); tag.id = 'aCountdown'; tag.className = 'cd-tag';
   $('#algoChart').parentElement.appendChild(tag);
@@ -155,6 +156,7 @@ function algoResetView(){
   if (!aChart || !lastSig) return;
   const n = lastSig.candles.length;
   aChart.priceScale('right').applyOptions({ autoScale:true });
+  if (aZoom) aZoom.reset();
   aChart.timeScale().setVisibleLogicalRange({ from:n-120, to:n+12 });
 }
 function algoReset(){ aKey=''; aRunKey=''; }

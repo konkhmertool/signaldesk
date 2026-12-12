@@ -151,3 +151,9 @@ footer p+p{margin-top:8px}
 .muted{color:var(--muted)}
 .cd-tag{display:none;position:absolute;right:0;z-index:4;pointer-events:none;color:#0b0f16;text-align:center;
   font:700 11px/18px 'JetBrains Mono',monospace;border-radius:0 0 3px 3px;opacity:.92}
+
+/* price zoom: + − ⟲ buttons (bottom-left of each chart) and the touch strip over the price column */
+.zoom-btns{position:absolute;left:52px;bottom:36px;z-index:6;display:flex;gap:4px}
+.zoom-btns button{width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:rgba(14,19,28,.85);color:var(--text);font:700 16px/1 Inter,sans-serif;cursor:pointer;backdrop-filter:blur(4px)}
+.zoom-btns button:active{background:var(--panel2);border-color:var(--gold)}
+.price-touch{position:absolute;top:0;right:0;width:70px;bottom:28px;z-index:5;touch-action:none;background:transparent}

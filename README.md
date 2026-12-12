@@ -65,6 +65,12 @@ price vs EMA 200, EMA 50 vs EMA 200, EMA 9 vs EMA 21, MACD histogram, RSI 14 (>5
 - **Stop loss**: beyond the swing high/low of the last 10 candles, or behind the nearest support/resistance zone, between 1.5× and 3× ATR(14) from entry.
 - **Take profit**: the next support/resistance zones and Fibonacci levels (retracements and 1.272 / 1.618 extensions) that are at least 1R away; if no structure, 1.5R / 2.5R / 3.5R. Each TP shows its source and R:R.
 
+## Zoom on phones
+
+- Drag **up / down on the price column** (right side) to zoom the price in / out — double-tap it to reset.
+- **+ / − / ⟲** buttons (bottom-left of each chart) zoom the price on any device.
+- **Pinch** on the chart zooms time; swipe sideways to scroll back in time. Swiping up/down on the candles scrolls the page.
+
 ## Chart tools
 
 - **S/R zones**: swing highs/lows (5 candles each side) grouped by price; ×2, ×3 = number of touches (more = stronger). Orange = resistance, blue = support.

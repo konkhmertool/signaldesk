@@ -181,6 +181,51 @@ class BoxPrimitive {
 }
 const fvgBoxes = new BoxPrimitive();
 
+/* ---- Touch zoom for the price scale (phones & tablets) ----
+   • Drag up / down on the price column on the right → zoom the price in / out (like TradingView mobile)
+   • + / − buttons zoom the price, ⟲ resets.  Pinch on the chart still zooms time.
+   Works by scaling the chart's automatic price range, so the live price keeps updating normally. */
+function attachPriceZoom(chart, series, host){
+  const z = { scale:1, shift:0 };
+  const apply = ()=>{ try{ chart.priceScale('right').applyOptions({ autoScale:true }); }catch(e){} };
+  series.applyOptions({ autoscaleInfoProvider: base=>{
+    const r = base(); if (!r || !r.priceRange) return r;
+    const a = r.priceRange.minValue, b = r.priceRange.maxValue, span = (b-a) || Math.abs(a)*0.01 || 1;
+    const mid = (a+b)/2 + z.shift*span, half = span/2*z.scale;
+    return { ...r, priceRange:{ minValue:mid-half, maxValue:mid+half } };
+  }});
+  const zoom = f => { z.scale = Math.min(20, Math.max(0.05, z.scale*f)); apply(); };
+  const reset = () => { z.scale = 1; z.shift = 0; apply(); };
+
+  // zoom buttons (shown on every device; small and out of the way)
+  const box = document.createElement('div'); box.className = 'zoom-btns';
+  box.innerHTML = '<button title="Zoom price in">+</button><button title="Zoom price out">−</button><button title="Reset price zoom">⟲</button>';
+  const [bIn, bOut, bReset] = box.querySelectorAll('button');
+  bIn.onclick = ()=>zoom(0.8); bOut.onclick = ()=>zoom(1.25); bReset.onclick = reset;
+  host.appendChild(box);
+
+  // touch strip over the price column — only on touch screens, so mouse dragging on desktop is untouched
+  if (window.matchMedia && matchMedia('(pointer: coarse)').matches){
+    const strip = document.createElement('div'); strip.className = 'price-touch';
+    host.appendChild(strip);
+    const fit = ()=>{ try{ strip.style.width = chart.priceScale('right').width()+'px'; strip.style.bottom = chart.timeScale().height()+'px'; }catch(e){} };
+    fit(); setInterval(fit, 1000);
+    let y0 = null, s0 = 1, lastTap = 0;
+    strip.addEventListener('touchstart', e=>{
+      if (e.touches.length!==1) return;
+      const now = Date.now(); if (now-lastTap < 300){ reset(); lastTap = 0; e.preventDefault(); return; }   // double-tap = reset
+      lastTap = now; y0 = e.touches[0].clientY; s0 = z.scale; e.preventDefault();
+    }, { passive:false });
+    strip.addEventListener('touchmove', e=>{
+      if (y0==null || e.touches.length!==1) return;
+      const dy = e.touches[0].clientY - y0;                       // drag down = zoom out, drag up = zoom in
+      z.scale = Math.min(20, Math.max(0.05, s0*Math.exp(dy*0.006))); apply(); e.preventDefault();
+    }, { passive:false });
+    strip.addEventListener('touchend', ()=>{ y0 = null; });
+  }
+  return { reset, zoom };
+}
+
 /* ---- Trend channel drawing: soft shaded band between two parallel lines, extended into the future ---- */
 class ChannelPrimitive {
   constructor(){ this.c = null; this._req = null;
@@ -245,10 +290,11 @@ function initLW(){
   $('#lwChart').addEventListener('dblclick', ()=>resetView());   // double-click = reset view
   candleS = lw.addCandlestickSeries({ upColor:'#16c784', downColor:'#ea3943', borderVisible:false, wickUpColor:'#16c784', wickDownColor:'#ea3943' });
   if (candleS.attachPrimitive){ candleS.attachPrimitive(fvgBoxes); candleS.attachPrimitive(channelLW); }
+  lwZoom = attachPriceZoom(lw, candleS, $('#lwChart'));
   e50S  = lw.addLineSeries({ color:'#f5c451', lineWidth:1, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false });
   e200S = lw.addLineSeries({ color:'#b07cff', lineWidth:1, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false });
 }
-let lwKey='', drawSeries=[];
+let lwKey='', drawSeries=[], lwZoom=null;
 const draw = { fib:true, sr:true, tl:true, fvg:true, ch:true };
 try{ Object.assign(draw, JSON.parse(localStorage.getItem('sd_draw')||'{}')); }catch(e){}
 $('#resetBtn').addEventListener('click', ()=>resetView());
@@ -329,6 +375,7 @@ function resetView(n){
   if (!lw) return;
   n = n || (lastSig ? lastSig.candles.length : 150);
   lw.priceScale('right').applyOptions({ autoScale:true });          // undo any manual price-axis drag/zoom
+  if (lwZoom) lwZoom.reset();
   lw.timeScale().setVisibleLogicalRange({ from:n-150, to:n+5 });
 }
 
