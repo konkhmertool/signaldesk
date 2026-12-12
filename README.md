@@ -15,18 +15,16 @@ Assets: Gold (XAU/USD), BTC, ETH, SOL, BNB, XRP. Prices stream live (tick by tic
 
 ## Files
 
-All files sit side by side in the repository root (no folders), so they can be uploaded from a phone:
-
 ```
-index.html       page layout
-style.css        all styling
-engine.js        indicators, signal rules, S/R, Fibonacci, trendlines, FVG, backtest
-algo.js          Algo strategies (Market Structure BOS/CHoCH, Confluence) + trade simulator
-app.js           market data, live prices, Signal Chart, panels
-algo-chart.js    Algo Trade Chart (position boxes, markers, open-trade tags)
+index.html            page layout (loads the files below)
+style/style.css       all styling
+js/engine.js          indicators, signal rules, S/R, Fibonacci, trendlines, FVG, backtest
+js/algo.js            Algo strategies (Market Structure BOS/CHoCH, Confluence) + trade simulator
+js/app.js             market data, live prices, Signal Chart, panels
+js/algo-chart.js      Algo Trade Chart (position boxes, markers, open-trade tags)
 ```
 
-All 6 files must be uploaded — if the page shows as plain unstyled text, `style.css` or the `.js` files are missing.
+The folder names must be exactly `style` and `js`. If the page shows as plain unstyled text, a file is missing or in the wrong folder.
 
 ## Algo Trade Chart
 
@@ -39,7 +37,9 @@ The top chart runs a full strategy over the loaded candles and draws every trade
 ## Publish on GitHub Pages (free)
 
 1. Sign in at github.com and tap **New repository**. Name it something like `signaldesk`, set it to **Public**, and tap **Create**.
-2. Tap **Add file → Upload files**, select all 6 files (`index.html`, `style.css`, `engine.js`, `algo.js`, `app.js`, `algo-chart.js`) plus this README, then tap **Commit changes**. Uploading a file with the same name replaces the old one.
+2. Upload the files, keeping the folders:
+   - **On a computer:** unzip `signaldesk.zip`, click **Add file → Upload files**, and drag in `index.html`, `README.md` and the `style` and `js` folders together. GitHub keeps the folders. Click **Commit changes**.
+   - **On a phone:** upload `index.html` to the main page. Then tap **Add file → Create new file**, type `style/style.css` as the name (typing `/` creates the folder), paste the contents of style.css and commit. Do the same for `js/engine.js`, `js/algo.js`, `js/app.js` and `js/algo-chart.js`. Or create the folder with one file, open it, and use **Add file → Upload files** inside it to upload the rest.
 3. Go to **Settings → Pages**. Under *Build and deployment*, set Source to **Deploy from a branch**, choose branch **main** and folder **/ (root)**, then tap **Save**.
 4. Wait 1–2 minutes. Your site will be at `https://YOUR-USERNAME.github.io/signaldesk/`.
 
