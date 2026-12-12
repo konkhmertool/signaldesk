@@ -271,6 +271,40 @@ function findFVGs(k, I, lookback=300, minAtr=0.15){
   return open.slice(-10);   // 10 most recent unfilled gaps
 }
 
+/* ---------- Auto trend channel (regression channel) ----------
+   1) Find where the current trend leg started: the highest high (down-trend) or lowest low (up-trend)
+      of the last `look` candles, picked by the direction of the overall slope.
+   2) Fit a least-squares line through the closes from that point to now.
+   3) Upper / lower lines are parallel to it, placed so ~97% of highs / lows are inside
+      (single spike wicks may poke out, like a hand-drawn channel). */
+function trendChannel(k, look=150, minBars=20){
+  const n = k.length; if (n < minBars+5) return null;
+  const s0 = Math.max(0, n-look);
+  const fit = (a, b) => {                       // linear regression of close on index, a..b inclusive
+    let sx=0, sy=0, sxx=0, sxy=0, m=b-a+1;
+    for (let i=a;i<=b;i++){ const x=i-a, y=k[i].c; sx+=x; sy+=y; sxx+=x*x; sxy+=x*y; }
+    const slope = (m*sxy - sx*sy) / (m*sxx - sx*sx || 1), icpt = (sy - slope*sx)/m;
+    return { slope, icpt };
+  };
+  const overall = fit(s0, n-1);
+  let i0 = s0;
+  if (overall.slope < 0){ let hi=-Infinity; for (let i=s0;i<n-minBars;i++) if (k[i].h>hi){ hi=k[i].h; i0=i; } }
+  else                  { let lo= Infinity; for (let i=s0;i<n-minBars;i++) if (k[i].l<lo){ lo=k[i].l; i0=i; } }
+  const { slope, icpt } = fit(i0, n-1);
+  const line = i => icpt + slope*(i-i0);
+  const up = [], dn = []; let ssr=0, sst=0, mean=0;
+  for (let i=i0;i<n;i++){ up.push(k[i].h-line(i)); dn.push(k[i].l-line(i)); mean+=k[i].c; }
+  mean /= (n-i0);
+  for (let i=i0;i<n;i++){ ssr += (k[i].c-line(i))**2; sst += (k[i].c-mean)**2; }
+  up.sort((a,b)=>a-b); dn.sort((a,b)=>a-b);
+  const q = (arr,p)=> arr[Math.min(arr.length-1, Math.max(0, Math.round(p*(arr.length-1))))];
+  const offUp = q(up, 0.97), offDn = q(dn, 0.03);
+  const last = n-1, mid = line(last), top = mid+offUp, bot = mid+offDn;
+  return { i0, slope, icpt, offUp, offDn, r2: sst ? 1-ssr/sst : 0,
+           dir: slope>0 ? 'Up' : 'Down', pos: (k[last].c-bot)/((top-bot)||1),     // 0 = lower line, 1 = upper line
+           at: (i, off=0) => icpt + slope*(i-i0) + off };
+}
+
 function buildSignal(k){
   // k = closed candles only
   const I = computeIndicators(k), P = pivots(I.h, I.l);
@@ -279,6 +313,7 @@ function buildSignal(k){
   const entry = k[i].c, a = I.atr[i];
   const zones = srZones(P, i, entry, a), fib = autoFib(k, i), tl = trendlines(k, P, i, a);
   const fvg = findFVGs(k, I);
+  const channel = trendChannel(k);
   const lv = s.dir!=='WAIT' ? tradeLevels(k, I, P, i, s.dir) : null;
   const look20 = k.slice(-20);
   const resistance = zones.above[0] ? zones.above[0].mid : Math.max(...look20.map(x=>x.h));
@@ -290,10 +325,10 @@ function buildSignal(k){
     prev = d;
   }
   return { ...s, entry, atr:a, lv, sl:lv?lv.sl:null, tp:lv?lv.tp.map(t=>t.p):[], risk:lv?lv.risk:null,
-           support, resistance, zones, fib, tl, fvg, markers, I, closed:k };
+           support, resistance, zones, fib, tl, fvg, channel, markers, I, closed:k };
 }
 /*ENGINE-END*/
 
 /* Allow unit tests in Node.js */
 if (typeof module !== 'undefined') module.exports = { ema, rma, rsi, macd, atr, adx, supertrend, computeIndicators, scoreAt,
-  pivots, srZones, autoFib, trendlines, tradeLevels, backtest, findFVGs, buildSignal };
+  pivots, srZones, autoFib, trendlines, tradeLevels, backtest, findFVGs, trendChannel, buildSignal };

@@ -51,6 +51,7 @@
         <button class="chip" data-o="trend" title="Only buy above EMA 200, only sell below it">EMA 200 filter</button>
         <button class="chip" data-o="be" title="Move stop to entry after TP1 is touched">Break-even</button>
         <button class="chip" data-o="structure" title="Show BOS / CHoCH lines">Structure</button>
+        <button class="chip" data-o="channel" title="Show the auto trend channel">Channel</button>
         <button class="chip" id="aReset" title="Reset view (or double-click the chart)">⟲ Reset</button>
       </div>
     </div>
@@ -69,6 +70,7 @@
           <button class="chip on" data-d="sr">S/R zones</button>
           <button class="chip on" data-d="tl">Trendlines</button>
           <button class="chip on" data-d="fvg">FVG</button>
+          <button class="chip on" data-d="ch">Channel</button>
           <button class="chip" id="resetBtn" title="Reset zoom and price scale (or double-click the chart)">⟲ Reset</button>
         </div>
         <div class="tabs">
@@ -177,6 +179,7 @@
       <li><b>Support/resistance zones:</b> swing highs and lows (5 candles each side) grouped into zones; more touches = stronger (×2, ×3…).</li>
       <li><b>Auto Fibonacci:</b> drawn on the biggest swing of the last 150 candles — retracements 0.236–0.786 and extensions 1.272 / 1.618.</li>
       <li><b>Auto trendlines:</b> line through two rising swing lows (uptrend) or two falling swing highs (downtrend) that price has respected since.</li>
+      <li><b>Trend channel:</b> finds where the current trend leg started (the highest high before a fall, or lowest low before a rise, within the last 150 candles), fits a regression line through the closes, and draws two parallel lines that contain ~97% of the candles. The band is extended 40 candles into the future. Near the upper line = possible resistance, near the lower line = possible support; a close outside the channel can mean the trend is breaking.</li>
       <li><b>Fair Value Gaps (FVG):</b> a 3-candle imbalance where candle 1 and candle 3 don't overlap. Green = bullish gap (often acts as support), red = bearish gap (often acts as resistance). Gaps smaller than 0.15× ATR are ignored; a gap shrinks as price trades into it and disappears once fully filled. The 10 most recent unfilled gaps are shown.</li>
       <li><b>Stop loss:</b> beyond the recent 10-candle swing — or behind the nearest support/resistance zone — at least 1.5× ATR and at most 3× ATR from entry.</li>
       <li><b>Take profit:</b> the next resistance/support zones and Fibonacci levels at least 1R away; if there is no structure, 1.5R / 2.5R / 3.5R (R = entry-to-stop distance). A warning appears if a strong zone sits less than 0.6R from entry.</li>

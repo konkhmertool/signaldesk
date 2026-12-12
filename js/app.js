@@ -181,6 +181,53 @@ class BoxPrimitive {
 }
 const fvgBoxes = new BoxPrimitive();
 
+/* ---- Trend channel drawing: soft shaded band between two parallel lines, extended into the future ---- */
+class ChannelPrimitive {
+  constructor(){ this.c = null; this._req = null;
+    this._view = { zOrder:()=>'bottom', renderer:()=>({ draw:t=>this._draw(t) }) }; }
+  attached(p){ this._chart=p.chart; this._series=p.series; this._req=p.requestUpdate; }
+  detached(){ this._req=null; }
+  updateAllViews(){}
+  paneViews(){ return [this._view]; }
+  set(c){ this.c = c; if (this._req) this._req(); }
+  _draw(target){
+    const c = this.c; if (!c || !this._chart) return;
+    const ts = this._chart.timeScale(), S = this._series;
+    target.useBitmapCoordinateSpace(sc=>{
+      const ctx = sc.context, hr = sc.horizontalPixelRatio, vr = sc.verticalPixelRatio;
+      const iEnd = c.last + c.ext;
+      const xa = ts.logicalToCoordinate(c.i0), xb = ts.logicalToCoordinate(iEnd);
+      if (xa==null || xb==null) return;
+      const P = (i, off) => { const y = S.priceToCoordinate(c.at(i, off)); return y==null ? null : y*vr; };
+      const ua = P(c.i0,c.offUp), ub = P(iEnd,c.offUp), da = P(c.i0,c.offDn), db = P(iEnd,c.offDn), ma = P(c.i0,0), mb = P(iEnd,0);
+      if ([ua,ub,da,db].some(v=>v==null)) return;
+      const X1 = xa*hr, X2 = xb*hr;
+      const tint = c.dir==='Up' ? '22,199,132' : '234,57,67';
+      // shaded band
+      ctx.fillStyle = `rgba(${tint},.07)`;
+      ctx.beginPath(); ctx.moveTo(X1,ua); ctx.lineTo(X2,ub); ctx.lineTo(X2,db); ctx.lineTo(X1,da); ctx.closePath(); ctx.fill();
+      // upper / lower lines
+      ctx.strokeStyle = 'rgba(205,214,228,.65)'; ctx.lineWidth = Math.max(1, 1.2*hr);
+      ctx.beginPath(); ctx.moveTo(X1,ua); ctx.lineTo(X2,ub); ctx.moveTo(X1,da); ctx.lineTo(X2,db); ctx.stroke();
+      // start edge + dashed middle line
+      ctx.strokeStyle = 'rgba(205,214,228,.35)'; ctx.beginPath(); ctx.moveTo(X1,ua); ctx.lineTo(X1,da); ctx.stroke();
+      if (ma!=null && mb!=null){ ctx.setLineDash([6*hr,5*hr]); ctx.strokeStyle = `rgba(${tint},.45)`;
+        ctx.beginPath(); ctx.moveTo(X1,ma); ctx.lineTo(X2,mb); ctx.stroke(); ctx.setLineDash([]); }
+      // label at the start of the channel
+      ctx.font = `600 ${10.5*vr}px Inter, sans-serif`; ctx.fillStyle = 'rgba(205,214,228,.8)';
+      const ly = c.dir==='Up' ? da + 14*vr : ua - 6*vr;
+      ctx.fillText(`${c.dir} channel`, X1 + 4*hr, ly);
+    });
+  }
+}
+const channelLW = new ChannelPrimitive();
+function channelData(sig){ return sig && sig.channel ? { ...sig.channel, last: sig.closed.length-1, ext: 40 } : null; }
+function channelTxt(sig){
+  const c = sig.channel; if (!c) return '—';
+  const p = Math.round(c.pos*100), where = p>=80 ? 'near top' : p<=20 ? 'near bottom' : p>100 ? 'above' : p<0 ? 'below' : 'middle';
+  return `${c.dir} · ${where} (${p}%)`;
+}
+
 /* ---- Lightweight signal chart ---- */
 let lw=null, candleS, e50S, e200S, priceLines=[];
 const tzShift = -new Date().getTimezoneOffset()*60;
@@ -197,12 +244,12 @@ function initLW(){
   });
   $('#lwChart').addEventListener('dblclick', ()=>resetView());   // double-click = reset view
   candleS = lw.addCandlestickSeries({ upColor:'#16c784', downColor:'#ea3943', borderVisible:false, wickUpColor:'#16c784', wickDownColor:'#ea3943' });
-  if (candleS.attachPrimitive) candleS.attachPrimitive(fvgBoxes);
+  if (candleS.attachPrimitive){ candleS.attachPrimitive(fvgBoxes); candleS.attachPrimitive(channelLW); }
   e50S  = lw.addLineSeries({ color:'#f5c451', lineWidth:1, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false });
   e200S = lw.addLineSeries({ color:'#b07cff', lineWidth:1, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false });
 }
 let lwKey='', drawSeries=[];
-const draw = { fib:true, sr:true, tl:true, fvg:true };
+const draw = { fib:true, sr:true, tl:true, fvg:true, ch:true };
 try{ Object.assign(draw, JSON.parse(localStorage.getItem('sd_draw')||'{}')); }catch(e){}
 $('#resetBtn').addEventListener('click', ()=>resetView());
 document.querySelectorAll('#drawChips .chip[data-d]').forEach(c=>{
@@ -255,6 +302,8 @@ function renderLW(sig){
     if (sig.tl.down) seg([{time:T(c[sig.tl.down.a].t),value:sig.tl.down.pa},{time:lastT,value:sig.tl.down.at(lastI)}],'#ea3943','Downtrend',0,2);
   }
   }catch(e){ console.warn('Drawing skipped:', e); }
+  // Trend channel
+  channelLW.set(draw.ch ? channelData(sig) : null);
   // Fair Value Gaps (shaded from the gap's first candle to the right edge)
   fvgBoxes.set(draw.fvg && sig.fvg ? sig.fvg.map(g=>({
     t:T(g.t), top:g.top, bot:g.bot, label:(g.bull?'Bull':'Bear')+' FVG',
@@ -339,6 +388,7 @@ function renderSignal(sig){
      <li><span class="t">ADX 14 (trend strength)</span><span class="mono">${sig.adx==null?'—':sig.adx.toFixed(1)}</span></li>
      <li><span class="t">Trendline</span><span class="pill ${tlV>0?'p-bull':tlV<0?'p-bear':'p-neu'}">${tlTxt}</span></li>
      <li><span class="t">Fib swing ${f.up?'up':'down'} · retraced</span><span class="mono">${(fibPos*100).toFixed(0)}%</span></li>
+     <li><span class="t">Trend channel</span><span class="mono">${channelTxt(sig)}</span></li>
      <li><span class="t">Bull FVG below (support)</span><span class="mono">${fvgTxt(sig, true)}</span></li>
      <li><span class="t">Bear FVG above (resistance)</span><span class="mono">${fvgTxt(sig, false)}</span></li>
      <li><span class="t">Nearest resistance</span><span class="mono">${fmt(sig.resistance)}</span></li>

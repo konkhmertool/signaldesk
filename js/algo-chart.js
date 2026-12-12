@@ -6,7 +6,7 @@
    Needs js/engine.js, js/algo.js and js/app.js (uses $, fmt, pct, tzShift, lastSig, state). */
 
 /* ---------- settings (remembered in this browser) ---------- */
-const aOpts = { strategy:'SMC', sens:5, exit:'TP2', trend:true, be:true, structure:true };
+const aOpts = { strategy:'SMC', sens:5, exit:'TP2', trend:true, be:true, structure:true, channel:true };
 try{ Object.assign(aOpts, JSON.parse(localStorage.getItem('sd_algo')||'{}')); }catch(e){}
 function saveAOpts(){ try{ localStorage.setItem('sd_algo', JSON.stringify(aOpts)); }catch(e){} }
 
@@ -113,6 +113,7 @@ function roundRect(ctx, x, y, w, h, r){
 /* ---------- chart ---------- */
 let aChart=null, aCandles=null, aEma=null, aLines=[], aKey='', aRunKey='', lastAlgo=null, lastAlgoOpen='';
 const tradePrim = new TradePrimitive();
+const channelAlgo = new ChannelPrimitive();
 
 function initAlgoChart(){
   if (!window.LightweightCharts){ $('#algoChart').innerHTML='<div class="err">Chart library failed to load.</div>'; return; }
@@ -127,7 +128,7 @@ function initAlgoChart(){
   });
   aCandles = aChart.addCandlestickSeries({ upColor:'#5df58a', downColor:'#ff5c66', borderVisible:false, wickUpColor:'#5df58a', wickDownColor:'#ff5c66' });
   aEma = aChart.addLineSeries({ color:'rgba(176,124,255,.6)', lineWidth:1, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false });
-  if (aCandles.attachPrimitive) aCandles.attachPrimitive(tradePrim);
+  if (aCandles.attachPrimitive){ aCandles.attachPrimitive(channelAlgo); aCandles.attachPrimitive(tradePrim); }
   $('#algoChart').addEventListener('dblclick', ()=>algoResetView());
   // candle countdown tag, shown on the price scale right under the live price (like TradingView)
   const tag = document.createElement('div'); tag.id = 'aCountdown'; tag.className = 'cd-tag';
@@ -178,6 +179,7 @@ function renderAlgo(sig){
       breaks: A.breaks.slice(-30).map(b=>({ ...b, T0:T(k[b.i0].t), T1:T(k[b.i1].t) })),
       showStructure: aOpts.structure,
     });
+    channelAlgo.set(aOpts.channel ? channelData(sig) : null);
     // Entry / SL / TP tags for the open trade
     aLines.forEach(l=>aCandles.removePriceLine(l)); aLines = [];
     if (A.open){

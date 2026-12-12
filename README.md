@@ -69,6 +69,7 @@ price vs EMA 200, EMA 50 vs EMA 200, EMA 9 vs EMA 21, MACD histogram, RSI 14 (>5
 
 - **S/R zones**: swing highs/lows (5 candles each side) grouped by price; ×2, ×3 = number of touches (more = stronger). Orange = resistance, blue = support.
 - **Fibonacci**: drawn automatically on the biggest swing of the last 150 candles. The 0.618 line is highlighted.
+- **Channel**: auto trend channel — regression line through the current trend leg with parallel upper/lower lines (≈97% of candles inside), softly shaded and extended 40 candles into the future. Shown on both charts (Channel button).
 - **FVG**: 3-candle imbalances where candle 1 and candle 3 don't overlap. Green box = bullish gap (support), red box = bearish gap (resistance). Gaps under 0.15× ATR are ignored, partly filled gaps shrink, and fully filled gaps disappear. The 10 most recent unfilled gaps are shown.
 - **Trendlines**: through two rising swing lows (green) or two falling swing highs (red) that price has not closed through.
 
